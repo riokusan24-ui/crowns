@@ -245,4 +245,18 @@ public class CrownsMod implements ModInitializer {
     private static void playEvilAnimation(ServerPlayerEntity player) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("👑 تاج
+        player.sendMessage(Text.literal("تاج الشر").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
+        world.playSound(null, head.x, head.y, head.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.PLAYERS, 1f, 1f);
+        world.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, head.x, head.y, head.z, 3, 0.5, 0.5, 0.5, 0);
+        world.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, head.x, head.y, head.z, 80, 0.6, 0.8, 0.6, 0.05);
+    }
+
+    private static void playGoodAnimation(ServerPlayerEntity player) {
+        ServerWorld world = (ServerWorld) player.getEntityWorld();
+        Vec3d head = player.getEntityPos().add(0, 2, 0);
+        player.sendMessage(Text.literal("تاج الخير").formatted(Formatting.GOLD, Formatting.BOLD), true);
+        world.playSound(null, head.x, head.y, head.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1f, 1f);
+        world.spawnParticles(ParticleTypes.END_ROD, head.x, head.y, head.z, 80, 0.5, 0.5, 0.5, 0.1);
+        world.spawnParticles(ParticleTypes.TOTEM_OF_UNDYING, head.x, head.y, head.z, 60, 0.6, 0.8, 0.6, 0.1);
+    }
+}
