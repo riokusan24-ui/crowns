@@ -15,7 +15,6 @@ import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.projectile.LargeFireballEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
 import net.minecraft.item.ItemStack;
@@ -189,8 +188,13 @@ public class CrownsMod implements ModInitializer {
                 cooldown = 20 * ONE_SECOND;
             } else if (n == 2) {
                 // Big fireball in front of the player
-                LargeFireballEntity fireball = new LargeFireballEntity(world, player, player.getRotationVec(1.0F), 1);
-                world.spawnEntity(fireball);
+                var fireball = EntityType.FIREBALL.create(world, SpawnReason.TRIGGERED);
+                if (fireball != null) {
+                    Vec3d look = player.getRotationVec(1.0F);
+                    fireball.setPosition(player.getX() + look.x * 2, player.getEyeY() + look.y * 2, player.getZ() + look.z * 2);
+                    fireball.setVelocity(look.multiply(1.5));
+                    world.spawnEntity(fireball);
+                }
                 cooldown = 10 * ONE_SECOND;
             } else {
                 // 5 wither skeletons around the player
@@ -241,18 +245,4 @@ public class CrownsMod implements ModInitializer {
     private static void playEvilAnimation(ServerPlayerEntity player) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("👑 تاج الشر").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
-        world.playSound(null, head.x, head.y, head.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.PLAYERS, 1f, 1f);
-        world.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, head.x, head.y, head.z, 3, 0.5, 0.5, 0.5, 0);
-        world.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, head.x, head.y, head.z, 80, 0.6, 0.8, 0.6, 0.05);
-    }
-
-    private static void playGoodAnimation(ServerPlayerEntity player) {
-        ServerWorld world = (ServerWorld) player.getEntityWorld();
-        Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("👑 تاج الخير").formatted(Formatting.GOLD, Formatting.BOLD), true);
-        world.playSound(null, head.x, head.y, head.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1f, 1f);
-        world.spawnParticles(ParticleTypes.END_ROD, head.x, head.y, head.z, 80, 0.5, 0.5, 0.5, 0.1);
-        world.spawnParticles(ParticleTypes.TOTEM_OF_UNDYING, head.x, head.y, head.z, 60, 0.6, 0.8, 0.6, 0.1);
-    }
-}
+        player.sendMessage(Text.literal("👑 تاج
