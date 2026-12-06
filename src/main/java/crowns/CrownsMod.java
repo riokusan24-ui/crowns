@@ -6,7 +6,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.EquippableComponent;
 import net.minecraft.entity.Entity;
@@ -16,7 +16,7 @@ import net.minecraft.entity.SpawnReason;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemGroups;
+import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemStack;
 import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
@@ -48,6 +48,19 @@ public class CrownsMod implements ModInitializer {
     public static final Item GOOD_CROWN = registerCrown("crown_good");
     public static final Item EVIL_CROWN = registerCrown("crown_evil");
 
+    public static final RegistryKey<ItemGroup> CROWN_TAB_KEY =
+            RegistryKey.of(RegistryKeys.ITEM_GROUP, Identifier.of(MOD_ID, "crowns"));
+
+    public static final ItemGroup CROWN_TAB = Registry.register(Registries.ITEM_GROUP, CROWN_TAB_KEY,
+            FabricItemGroup.builder()
+                    .icon(() -> new ItemStack(GOOD_CROWN))
+                    .displayName(Text.literal("Crowns"))
+                    .entries((context, entries) -> {
+                        entries.add(GOOD_CROWN);
+                        entries.add(EVIL_CROWN);
+                    })
+                    .build());
+
     private static final long ONE_SECOND = 1000L;
     private static final double RANGE_GOOD_DETECT = 1000.0;
 
@@ -74,11 +87,6 @@ public class CrownsMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.COMBAT).register(entries -> {
-            entries.add(GOOD_CROWN);
-            entries.add(EVIL_CROWN);
-        });
-
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(literal("crowns")
                         .then(literal("give")
@@ -162,10 +170,19 @@ public class CrownsMod implements ModInitializer {
         });
     }
 
+    // Creates a mob directly at the position so it always appears
+    private static void summon(ServerWorld world, EntityType<?> type, BlockPos pos) {
+        Entity entity = type.create(world, SpawnReason.TRIGGERED);
+        if (entity != null) {
+            entity.refreshPositionAndAngles(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0f, 0f);
+            world.spawnEntity(entity);
+        }
+    }
+
     private static void useSkill(ServerPlayerEntity player, int n) {
         Item head = player.getEquippedStack(EquipmentSlot.HEAD).getItem();
         if (head != GOOD_CROWN && head != EVIL_CROWN) {
-            player.sendMessage(Text.literal("لازم تلبس التاج الأول"), true);
+            player.sendMessage(Text.literal("Wear the crown first"), true);
             return;
         }
         boolean evil = head == EVIL_CROWN;
@@ -173,7 +190,7 @@ public class CrownsMod implements ModInitializer {
         String key = player.getUuid() + ":" + (evil ? "evil" : "good") + ":" + n;
         long ready = cooldownUntil.getOrDefault(key, 0L);
         if (now < ready) {
-            player.sendMessage(Text.literal("الكول داون: " + (ready - now) / ONE_SECOND + " ث"), true);
+            player.sendMessage(Text.literal("Cooldown: " + (ready - now) / ONE_SECOND + "s"), true);
             return;
         }
 
@@ -202,7 +219,7 @@ public class CrownsMod implements ModInitializer {
             } else {
                 // 5 wither skeletons around the player
                 for (int i = -2; i <= 2; i++) {
-                    EntityType.WITHER_SKELETON.spawn(world, pos.add(i, 0, 2), SpawnReason.TRIGGERED);
+                    summon(world, EntityType.WITHER_SKELETON, pos.add(i, 0, 2));
                 }
                 cooldown = 20 * ONE_SECOND;
             }
@@ -225,36 +242,36 @@ public class CrownsMod implements ModInitializer {
                 cooldown = 10 * ONE_SECOND;
             } else {
                 // 2 iron golems
-                EntityType.IRON_GOLEM.spawn(world, pos.add(-2, 0, 2), SpawnReason.TRIGGERED);
-                EntityType.IRON_GOLEM.spawn(world, pos.add(2, 0, 2), SpawnReason.TRIGGERED);
+                summon(world, EntityType.IRON_GOLEM, pos.add(-2, 0, 2));
+                summon(world, EntityType.IRON_GOLEM, pos.add(2, 0, 2));
                 cooldown = 40 * ONE_SECOND;
             }
         }
 
         cooldownUntil.put(key, now + cooldown);
-        player.sendMessage(Text.literal("تم تفعيل القدرة " + n), true);
+        player.sendMessage(Text.literal("Skill " + n + " activated"), true);
     }
 
     private static String skillName(boolean evil, int n) {
         if (evil) {
-            if (n == 1) return "برق كل 3 ضربات (CD 20ث)";
-            if (n == 2) return "كورة نار (CD 10ث)";
-            return "5 ويذر سكيليتون (CD 20ث)";
+            if (n == 1) return "Lightning every 3 hits (CD 20s)";
+            if (n == 2) return "Fireball (CD 10s)";
+            return "5 Wither Skeletons (CD 20s)";
         }
-        if (n == 1) return "توهج للكل داخل 1000 بلوك (CD 30ث)";
-        if (n == 2) return "برق كل ضربتين (CD 10ث)";
-        return "2 آيرن جولم (CD 40ث)";
+        if (n == 1) return "Glow all players in 1000 blocks (CD 30s)";
+        if (n == 2) return "Lightning every 2 hits (CD 10s)";
+        return "2 Iron Golems (CD 40s)";
     }
 
     private static void sendHud(ServerPlayerEntity player, boolean evil) {
         long now = System.currentTimeMillis();
         StringBuilder sb = new StringBuilder();
-        sb.append(evil ? "تاج الشر" : "تاج الخير").append(" | ");
+        sb.append(evil ? "Evil Crown" : "Good Crown").append(" | ");
         for (int n = 1; n <= 3; n++) {
             String key = player.getUuid() + ":" + (evil ? "evil" : "good") + ":" + n;
             long left = (cooldownUntil.getOrDefault(key, 0L) - now) / ONE_SECOND;
             sb.append("[").append(n).append("] ").append(skillName(evil, n)).append(" : ")
-              .append(left > 0 ? "باقي " + left + "ث" : "جاهزة");
+              .append(left > 0 ? "Wait " + left + "s" : "Ready");
             if (n < 3) sb.append("  ||  ");
         }
         player.sendMessage(Text.literal(sb.toString()).formatted(evil ? Formatting.DARK_RED : Formatting.GOLD), true);
@@ -273,7 +290,7 @@ public class CrownsMod implements ModInitializer {
     private static void playEvilAnimation(ServerPlayerEntity player) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("👑 تاج الشر").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
+        player.sendMessage(Text.literal("Evil Crown").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
         world.playSound(null, head.x, head.y, head.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.PLAYERS, 1f, 1f);
         world.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, head.x, head.y, head.z, 3, 0.5, 0.5, 0.5, 0);
         world.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, head.x, head.y, head.z, 80, 0.6, 0.8, 0.6, 0.05);
@@ -282,7 +299,7 @@ public class CrownsMod implements ModInitializer {
     private static void playGoodAnimation(ServerPlayerEntity player) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("👑 تاج الخير").formatted(Formatting.GOLD, Formatting.BOLD), true);
+        player.sendMessage(Text.literal("Good Crown").formatted(Formatting.GOLD, Formatting.BOLD), true);
         world.playSound(null, head.x, head.y, head.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1f, 1f);
         world.spawnParticles(ParticleTypes.END_ROD, head.x, head.y, head.z, 80, 0.5, 0.5, 0.5, 0.1);
         world.spawnParticles(ParticleTypes.TOTEM_OF_UNDYING, head.x, head.y, head.z, 60, 0.6, 0.8, 0.6, 0.1);
