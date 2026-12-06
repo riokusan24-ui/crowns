@@ -98,7 +98,7 @@ public class CrownsMod implements ModInitializer {
                                             ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
                                             player.getInventory().insertStack(new ItemStack(crown));
                                             return 1;
-                                        }))))
+                                        })))
                         // /crowns skill 1|2|3  (bind this in your keybind mod)
                         .then(literal("skill")
                                 .then(argument("n", IntegerArgumentType.integer(1, 3))
