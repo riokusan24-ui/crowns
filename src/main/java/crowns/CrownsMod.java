@@ -112,8 +112,8 @@ public class CrownsMod implements ModInitializer {
     }
 
     private static void playEvilAnimation(ServerPlayerEntity player) {
-        ServerWorld world = (ServerWorld) player.getWorld();
-        Vec3d head = player.getPos().add(0, 2, 0);
+        ServerWorld world = (ServerWorld) player.getEntityWorld();
+        Vec3d head = player.getEntityPos().add(0, 2, 0);
 
         player.sendMessage(Text.literal("👑 تاج الشر").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
         world.playSound(null, head.x, head.y, head.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.PLAYERS, 1f, 1f);
@@ -122,8 +122,8 @@ public class CrownsMod implements ModInitializer {
     }
 
     private static void playGoodAnimation(ServerPlayerEntity player) {
-        ServerWorld world = (ServerWorld) player.getWorld();
-        Vec3d head = player.getPos().add(0, 2, 0);
+        ServerWorld world = (ServerWorld) player.getEntityWorld();
+        Vec3d head = player.getEntityPos().add(0, 2, 0);
 
         player.sendMessage(Text.literal("👑 تاج الخير").formatted(Formatting.GOLD, Formatting.BOLD), true);
         world.playSound(null, head.x, head.y, head.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1f, 1f);
