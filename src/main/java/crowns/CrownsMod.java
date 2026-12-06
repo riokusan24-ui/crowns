@@ -152,6 +152,9 @@ public class CrownsMod implements ModInitializer {
                     if (tickCounter % 10 == 0) {
                         crownParticles(player, head == EVIL_CROWN);
                     }
+                    if (tickCounter % 20 == 0) {
+                        sendHud(player, head == EVIL_CROWN);
+                    }
                 } else {
                     wornLastTick.remove(player.getUuid());
                 }
@@ -232,6 +235,31 @@ public class CrownsMod implements ModInitializer {
         player.sendMessage(Text.literal("تم تفعيل القدرة " + n), true);
     }
 
+    private static String skillName(boolean evil, int n) {
+        if (evil) {
+            if (n == 1) return "برق كل 3 ضربات (CD 20ث)";
+            if (n == 2) return "كورة نار (CD 10ث)";
+            return "5 ويذر سكيليتون (CD 20ث)";
+        }
+        if (n == 1) return "توهج للكل داخل 1000 بلوك (CD 30ث)";
+        if (n == 2) return "برق كل ضربتين (CD 10ث)";
+        return "2 آيرن جولم (CD 40ث)";
+    }
+
+    private static void sendHud(ServerPlayerEntity player, boolean evil) {
+        long now = System.currentTimeMillis();
+        StringBuilder sb = new StringBuilder();
+        sb.append(evil ? "تاج الشر" : "تاج الخير").append(" | ");
+        for (int n = 1; n <= 3; n++) {
+            String key = player.getUuid() + ":" + (evil ? "evil" : "good") + ":" + n;
+            long left = (cooldownUntil.getOrDefault(key, 0L) - now) / ONE_SECOND;
+            sb.append("[").append(n).append("] ").append(skillName(evil, n)).append(" : ")
+              .append(left > 0 ? "باقي " + left + "ث" : "جاهزة");
+            if (n < 3) sb.append("  ||  ");
+        }
+        player.sendMessage(Text.literal(sb.toString()).formatted(evil ? Formatting.DARK_RED : Formatting.GOLD), true);
+    }
+
     private static void crownParticles(ServerPlayerEntity player, boolean evil) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2.4, 0);
@@ -245,7 +273,7 @@ public class CrownsMod implements ModInitializer {
     private static void playEvilAnimation(ServerPlayerEntity player) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("تاج الشر").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
+        player.sendMessage(Text.literal("👑 تاج الشر").formatted(Formatting.DARK_RED, Formatting.BOLD), true);
         world.playSound(null, head.x, head.y, head.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.PLAYERS, 1f, 1f);
         world.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, head.x, head.y, head.z, 3, 0.5, 0.5, 0.5, 0);
         world.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, head.x, head.y, head.z, 80, 0.6, 0.8, 0.6, 0.05);
@@ -254,7 +282,7 @@ public class CrownsMod implements ModInitializer {
     private static void playGoodAnimation(ServerPlayerEntity player) {
         ServerWorld world = (ServerWorld) player.getEntityWorld();
         Vec3d head = player.getEntityPos().add(0, 2, 0);
-        player.sendMessage(Text.literal("تاج الخير").formatted(Formatting.GOLD, Formatting.BOLD), true);
+        player.sendMessage(Text.literal("👑 تاج الخير").formatted(Formatting.GOLD, Formatting.BOLD), true);
         world.playSound(null, head.x, head.y, head.z, SoundEvents.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 1f, 1f);
         world.spawnParticles(ParticleTypes.END_ROD, head.x, head.y, head.z, 80, 0.5, 0.5, 0.5, 0.1);
         world.spawnParticles(ParticleTypes.TOTEM_OF_UNDYING, head.x, head.y, head.z, 60, 0.6, 0.8, 0.6, 0.1);
