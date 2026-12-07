@@ -36,6 +36,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
@@ -46,6 +47,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +83,7 @@ public class CrownsMod implements ModInitializer {
             RegistryKey.of(RegistryKeys.WORLD, Identifier.of(MOD_ID, "throne"));
 
     private static final long ONE_SECOND = 1000L;
+    private static final SoundEvent WELCOME_SOUND = SoundEvent.of(Identifier.of(MOD_ID, "welcome"));
     private static final double RANGE_GOOD_DETECT = 1000.0;
 
     private static final Map<UUID, Item> wornLastTick = new HashMap<>();
@@ -104,6 +107,8 @@ public class CrownsMod implements ModInitializer {
     private static ServerWorld portalWorld = null;
     private static Vec3d portalPos = null;
     private static long closingStart = 0;
+    private static long throneWearStart = 0;
+    private static final double PORTAL_SCALE = 1.8;
 
     private static Item registerCrown(String path) {
         Identifier id = Identifier.of(MOD_ID, path);
@@ -139,9 +144,9 @@ public class CrownsMod implements ModInitializer {
                                             player.getInventory().insertStack(new ItemStack(crown));
                                             return 1;
                                         })))
-                        // /crowns skill 1|2|3  (bind this in your keybind mod)
+                        // /crowns skill 1|2|3|4  (bind this in your keybind mod)
                         .then(literal("skill")
-                                .then(argument("n", IntegerArgumentType.integer(1, 3))
+                                .then(argument("n", IntegerArgumentType.integer(1, 4))
                                         .executes(ctx -> {
                                             ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
                                             useSkill(player, IntegerArgumentType.getInteger(ctx, "n"));
@@ -219,6 +224,10 @@ public class CrownsMod implements ModInitializer {
             return;
         }
         boolean evil = head == EVIL_CROWN;
+        if (!evil && n == 4) {
+            player.sendMessage(Text.literal("Good Crown has 3 skills"), true);
+            return;
+        }
         long now = System.currentTimeMillis();
         String key = player.getUuid() + ":" + (evil ? "evil" : "good") + ":" + n;
         long ready = cooldownUntil.getOrDefault(key, 0L);
@@ -247,11 +256,16 @@ public class CrownsMod implements ModInitializer {
                     world.spawnEntity(fireball);
                 }
                 cooldown = 8 * ONE_SECOND;
-            } else {
+            } else if (n == 3) {
                 for (int i = -2; i <= 2; i++) {
                     trackSummon(EntityType.WITHER_SKELETON.spawn(world, pos.add(i, 0, 2), SpawnReason.TRIGGERED), player);
                 }
                 cooldown = 20 * ONE_SECOND;
+            } else {
+                // Invisible for 30 seconds (body and armor), 5 minute cooldown
+                player.addStatusEffect(new StatusEffectInstance(StatusEffects.INVISIBILITY, 30 * 20, 0));
+                player.sendMessage(Text.literal("Invisible for 30s"), true);
+                cooldown = 5 * 60 * ONE_SECOND;
             }
         } else {
             if (n == 1) {
@@ -283,7 +297,8 @@ public class CrownsMod implements ModInitializer {
         if (evil) {
             if (n == 1) return "Lightning every 3 hits (CD 20s)";
             if (n == 2) return "Fireball (CD 8s)";
-            return "5 Wither Skeletons (CD 20s)";
+            if (n == 3) return "5 Wither Skeletons (CD 20s)";
+            return "Invisible 30s (CD 5m)";
         }
         if (n == 1) return "Glow all players in 1000 blocks (CD 30s)";
         if (n == 2) return "Lightning every 2 hits (CD 10s)";
@@ -294,7 +309,8 @@ public class CrownsMod implements ModInitializer {
         Formatting color = evil ? Formatting.RED : Formatting.YELLOW;
         player.sendMessage(Text.literal(evil ? "Evil Crown Skills:" : "Good Crown Skills:")
                 .formatted(color, Formatting.BOLD), false);
-        for (int n = 1; n <= 3; n++) {
+        int count = evil ? 4 : 3;
+        for (int n = 1; n <= count; n++) {
             player.sendMessage(Text.literal("  [" + n + "] " + skillName(evil, n)).formatted(color), false);
         }
     }
@@ -302,11 +318,12 @@ public class CrownsMod implements ModInitializer {
     private static void sendHud(ServerPlayerEntity player, boolean evil) {
         long now = System.currentTimeMillis();
         StringBuilder sb = new StringBuilder();
-        for (int n = 1; n <= 3; n++) {
+        int count = evil ? 4 : 3;
+        for (int n = 1; n <= count; n++) {
             String key = player.getUuid() + ":" + (evil ? "evil" : "good") + ":" + n;
             long left = (cooldownUntil.getOrDefault(key, 0L) - now) / ONE_SECOND;
             sb.append("[").append(n).append("] ").append(left > 0 ? left + "s" : "READY");
-            if (n < 3) sb.append("   ");
+            if (n < count) sb.append("   ");
         }
         player.sendMessage(Text.literal(sb.toString()).formatted(evil ? Formatting.RED : Formatting.YELLOW), true);
     }
@@ -341,6 +358,7 @@ public class CrownsMod implements ModInitializer {
             orbitWorld = world;
             orbitCenter = star.getEntityPos().add(0, 1.0, 0);
             orbitStart = System.currentTimeMillis();
+            playWelcome(world, orbitCenter);
             return;
         }
     }
@@ -371,6 +389,7 @@ public class CrownsMod implements ModInitializer {
             radius = Math.max(0.0, 2.0 * (1.0 - (elapsed - 4000) / 1000.0));
         }
         Vec3d c = orbitCenter;
+        ServerWorld world = orbitWorld;
         double gx = c.x + Math.cos(t) * radius;
         double gz = c.z + Math.sin(t) * radius;
         double ex = c.x + Math.cos(t + Math.PI) * radius;
@@ -379,21 +398,29 @@ public class CrownsMod implements ModInitializer {
         orbitGoodStand.refreshPositionAndAngles(gx, hy, gz, (float) Math.toDegrees(-t), 0f);
         orbitEvilStand.refreshPositionAndAngles(ex, hy, ez, (float) Math.toDegrees(-t - Math.PI), 0f);
 
+        // Lots of particles around both crowns
+        world.spawnParticles(ParticleTypes.PORTAL, gx, hy + 0.3, gz, 8, 0.25, 0.25, 0.25, 0.3);
+        world.spawnParticles(ParticleTypes.END_ROD, gx, hy + 0.3, gz, 3, 0.2, 0.2, 0.2, 0.05);
+        world.spawnParticles(ParticleTypes.SOUL_FIRE_FLAME, ex, hy + 0.3, ez, 6, 0.25, 0.25, 0.25, 0.05);
+        world.spawnParticles(ParticleTypes.PORTAL, ex, hy + 0.3, ez, 8, 0.25, 0.25, 0.25, 0.3);
+
+        // Big ring on the ground under the players
+        spawnGroundRing(world, c, 5.0);
+
         if (elapsed >= 5000) {
-            ServerWorld world = orbitWorld;
             orbitGoodStand.discard();
             orbitEvilStand.discard();
             orbitStar.discard();
 
-            // Merge flash
             world.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 1.0, c.z, 3, 0.5, 0.5, 0.5, 0);
             world.spawnParticles(ParticleTypes.PORTAL, c.x, c.y + 1.0, c.z, 200, 1.5, 1.5, 1.5, 0.8);
-            world.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.WEATHER, 2f, 0.5f);
+            world.playSound(null, c.x, c.y, c.z, SoundEvents.ENTITY_WITHER_SPAWN, SoundCategory.WEATHER, 3f, 0.5f);
 
             // Portal stands on the ground, a few blocks from the merge point
             portalWorld = world;
             portalPos = new Vec3d(c.x, c.y + 1.0, c.z + 4.0);
             closingStart = 0;
+            throneWearStart = 0;
             world.setWeather(0, 6000, true, true);
 
             // Merged crown drops right in front of the portal (not above it)
@@ -401,6 +428,27 @@ public class CrownsMod implements ModInitializer {
             world.spawnEntity(merged);
 
             cleanupOrbit();
+        }
+    }
+
+    private static void spawnGroundRing(ServerWorld w, Vec3d c, double radius) {
+        for (int i = 0; i < 48; i++) {
+            double a = i * Math.PI * 2 / 48 + tickCounter * 0.05;
+            double x = c.x + Math.cos(a) * radius;
+            double z = c.z + Math.sin(a) * radius;
+            w.spawnParticles(ParticleTypes.END_ROD, x, c.y + 0.1, z, 1, 0, 0, 0, 0);
+            if (i % 3 == 0) {
+                w.spawnParticles(ParticleTypes.PORTAL, x, c.y + 0.2, z, 2, 0.1, 0.05, 0.1, 0.2);
+            }
+        }
+    }
+
+    // Loud welcome for everyone close to the merge
+    private static void playWelcome(ServerWorld w, Vec3d c) {
+        for (ServerPlayerEntity p : new ArrayList<>(w.getPlayers())) {
+            if (p.squaredDistanceTo(c.x, c.y, c.z) > 60 * 60) continue;
+            w.playSound(null, p.getX(), p.getY(), p.getZ(), WELCOME_SOUND, SoundCategory.MASTER, 4f, 1f);
+            p.sendMessage(Text.literal("Welcome, my king").formatted(Formatting.GOLD, Formatting.BOLD), true);
         }
     }
 
@@ -412,7 +460,7 @@ public class CrownsMod implements ModInitializer {
         orbitStar = null;
     }
 
-    // Oval portal in the overworld; walking into it sends you to the throne dimension
+    // Oval portal in the overworld; walking through it sends you to the throne dimension
     private static void tickPortal(MinecraftServer server) {
         if (portalWorld == null) return;
         long now = System.currentTimeMillis();
@@ -423,7 +471,7 @@ public class CrownsMod implements ModInitializer {
             if (f >= 1.0) {
                 portalWorld.spawnParticles(ParticleTypes.EXPLOSION_EMITTER, portalPos.x, portalPos.y + 2.0, portalPos.z, 2, 0.3, 0.3, 0.3, 0);
                 portalWorld.spawnParticles(ParticleTypes.END_ROD, portalPos.x, portalPos.y + 2.0, portalPos.z, 120, 0.8, 1.2, 0.3, 0.4);
-                portalWorld.playSound(null, portalPos.x, portalPos.y + 2.0, portalPos.z, SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.WEATHER, 2f, 0.7f);
+                portalWorld.playSound(null, portalPos.x, portalPos.y + 2.0, portalPos.z, SoundEvents.ENTITY_GENERIC_EXPLODE, SoundCategory.WEATHER, 3f, 0.7f);
                 portalWorld = null;
                 portalPos = null;
                 closingStart = 0;
@@ -432,40 +480,52 @@ public class CrownsMod implements ModInitializer {
             k = Math.max(0.0, 1.0 - f);
         }
 
+        double sc = PORTAL_SCALE * k;
+        double rx = 1.3 * sc;
+        double ry = 2.0 * sc;
         double t = tickCounter * 0.1;
         double cx = portalPos.x;
-        double cy = portalPos.y + 2.2;
+        double cy = portalPos.y + 2.6 * PORTAL_SCALE * k;
         double cz = portalPos.z;
-        for (int i = 0; i < 40; i++) {
-            double a = i * Math.PI * 2 / 40;
-            double x = cx + Math.cos(a) * 1.3 * k;
-            double y = cy + Math.sin(a) * 2.0 * k;
-            portalWorld.spawnParticles(ParticleTypes.PORTAL, x, y, cz, 1, 0.05, 0.05, 0.05, 0.3);
-            if (i % 4 == 0) {
-                portalWorld.spawnParticles(ParticleTypes.END_ROD, x, y, cz, 1, 0.02, 0.02, 0.02, 0.01);
+
+        for (int i = 0; i < 48; i++) {
+            double a = i * Math.PI * 2 / 48;
+            double x = cx + Math.cos(a) * rx;
+            double y = cy + Math.sin(a) * ry;
+            portalWorld.spawnParticles(ParticleTypes.PORTAL, x, y, cz, 2, 0.08, 0.08, 0.08, 0.3);
+            if (i % 3 == 0) {
+                portalWorld.spawnParticles(ParticleTypes.END_ROD, x, y, cz, 1, 0.03, 0.03, 0.03, 0.01);
             }
         }
-        for (int i = 0; i < 6; i++) {
-            double a = t * 2 + i * Math.PI / 3;
-            portalWorld.spawnParticles(ParticleTypes.SMOKE, cx + Math.cos(a) * 0.8, cy + Math.sin(a) * 1.4, cz, 1, 0.05, 0.05, 0.05, 0.0);
+        for (int i = 0; i < 8; i++) {
+            double a = t * 2 + i * Math.PI / 4;
+            portalWorld.spawnParticles(ParticleTypes.SMOKE, cx + Math.cos(a) * 0.9 * sc, cy + Math.sin(a) * 1.6 * sc, cz, 2, 0.05, 0.05, 0.05, 0.0);
         }
         for (int leg = -1; leg <= 1; leg++) {
-            for (int step = 0; step <= 10; step++) {
-                double f = step / 10.0;
-                double x = cx + leg * (1.0 + Math.sin(t * 3 + leg + f * 4) * 0.25 * f) * k;
-                double y = portalPos.y - 0.5 + f * 2.5 * k;
-                double z = cz + Math.sin(t + f * 6) * 0.3;
-                portalWorld.spawnParticles(ParticleTypes.PORTAL, x, y, z, 1, 0.02, 0.02, 0.02, 0.1);
+            for (int step = 0; step <= 12; step++) {
+                double f = step / 12.0;
+                double x = cx + leg * (rx * 0.9 + Math.sin(t * 3 + leg + f * 4) * 0.4 * f * sc);
+                double y = portalPos.y - 0.5 + f * (cy - portalPos.y) * k;
+                double z = cz + Math.sin(t + f * 6) * 0.4 * sc;
+                portalWorld.spawnParticles(ParticleTypes.PORTAL, x, y, z, 1, 0.03, 0.03, 0.03, 0.1);
             }
         }
+        for (int c = 0; c < 6; c++) {
+            double a = c * Math.PI / 3 + 0.3;
+            double bx = cx + Math.cos(a) * 2.4 * sc;
+            double bz = cz + Math.sin(a) * 2.4 * sc;
+            double by = portalPos.y + 0.6 + Math.sin(t * 2 + c) * 0.15;
+            portalWorld.spawnParticles(ParticleTypes.END_ROD, bx, by + 0.6, bz, 1, 0.0, 0.0, 0.0, 0.0);
+            portalWorld.spawnParticles(ParticleTypes.END_ROD, bx, by - 0.4, bz, 1, 0.0, 0.0, 0.0, 0.0);
+            portalWorld.spawnParticles(ParticleTypes.PORTAL, bx, by, bz, 2, 0.1, 0.2, 0.1, 0.05);
+        }
 
-        // Players in the overworld who walk into the portal get sent to the throne dimension
-        for (ServerPlayerEntity p : portalWorld.getPlayers()) {
-            double d2 = p.squaredDistanceTo(cx, cy, cz);
-            if (d2 <= 30 * 30) {
-                p.addStatusEffect(new StatusEffectInstance(StatusEffects.DARKNESS, 60, 0));
-            }
-            if (d2 <= 1.5 * 1.5 && closingStart == 0) {
+        for (ServerPlayerEntity p : new ArrayList<>(portalWorld.getPlayers())) {
+            double dx = p.getX() - cx;
+            double dz = p.getZ() - cz;
+            boolean inside = Math.hypot(dx, dz) <= rx * 0.7
+                    && p.getY() > portalPos.y - 1 && p.getY() < portalPos.y + 4;
+            if (inside && closingStart == 0) {
                 ServerWorld throne = server.getWorld(THRONE_WORLD);
                 if (throne != null) {
                     ensureThroneBuilt(throne);
@@ -474,46 +534,66 @@ public class CrownsMod implements ModInitializer {
             }
         }
 
-        // Anyone in the throne dimension who wears a crown closes the portal
+        // Wearing a crown on the throne: after 10 seconds the place closes
         ServerWorld throne = server.getWorld(THRONE_WORLD);
         if (throne != null && closingStart == 0) {
-            for (ServerPlayerEntity p : throne.getPlayers()) {
+            boolean wearing = false;
+            for (ServerPlayerEntity p : new ArrayList<>(throne.getPlayers())) {
                 Item head = p.getEquippedStack(EquipmentSlot.HEAD).getItem();
                 if (head == GOOD_CROWN || head == EVIL_CROWN) {
-                    closingStart = now;
+                    wearing = true;
                     break;
+                }
+            }
+            if (!wearing) {
+                throneWearStart = 0;
+            } else {
+                if (throneWearStart == 0) throneWearStart = now;
+                if (now - throneWearStart >= 10 * ONE_SECOND) {
+                    closingStart = now;
+                    throneWearStart = 0;
                 }
             }
         }
     }
 
-    // Builds the black hall with the throne inside the throne dimension (once)
+    // Builds the black hall with a big throne inside the throne dimension (once)
     private static void ensureThroneBuilt(ServerWorld w) {
-        BlockState marker = w.getBlockState(new BlockPos(0, 1, -5));
-        if (!marker.isAir()) return;
-        BlockPos o = new BlockPos(0, 1, 0);
+        if (!w.getBlockState(new BlockPos(0, 1, -6)).isAir()) return;
         int r = 8;
         for (int x = -r; x <= r; x++) {
             for (int z = -r; z <= r; z++) {
                 boolean ring = Math.abs(x) == r || Math.abs(z) == r;
                 if (ring) {
-                    for (int y = 0; y < 6; y++) {
-                        w.setBlockState(o.add(x, y, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
+                    for (int y = 1; y <= 8; y++) {
+                        w.setBlockState(new BlockPos(x, y, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
                     }
                 }
             }
         }
-        // Throne: gold seat, blackstone backrest, gold crown on top
-        BlockPos seat = o.add(0, 0, -5);
-        w.setBlockState(seat, Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(seat.add(-1, 0, 0), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(seat.add(1, 0, 0), Blocks.GOLD_BLOCK.getDefaultState());
-        for (int y = 1; y <= 4; y++) {
-            w.setBlockState(seat.add(0, 0, -1).up(y - 1), Blocks.BLACKSTONE.getDefaultState());
+        // Raised platform
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -6; z <= -3; z++) {
+                w.setBlockState(new BlockPos(x, 1, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
+            }
         }
-        w.setBlockState(seat.add(-1, 0, -1).up(4), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(seat.add(0, 0, -1).up(4), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(seat.add(1, 0, -1).up(4), Blocks.GOLD_BLOCK.getDefaultState());
+        // Throne: gold seat and arms, black backrest, gold pillars and a gold crown on top
+        w.setBlockState(new BlockPos(0, 2, -5), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(new BlockPos(-1, 2, -5), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(new BlockPos(1, 2, -5), Blocks.GOLD_BLOCK.getDefaultState());
+        for (int y = 3; y <= 7; y++) {
+            for (int x = -1; x <= 1; x++) {
+                w.setBlockState(new BlockPos(x, y, -6), Blocks.BLACKSTONE.getDefaultState());
+            }
+        }
+        for (int y = 2; y <= 8; y++) {
+            w.setBlockState(new BlockPos(-2, y, -6), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(new BlockPos(2, y, -6), Blocks.GOLD_BLOCK.getDefaultState());
+        }
+        for (int x = -1; x <= 1; x++) {
+            w.setBlockState(new BlockPos(x, 8, -6), Blocks.GOLD_BLOCK.getDefaultState());
+        }
+        w.setBlockState(new BlockPos(0, 9, -6), Blocks.GOLD_BLOCK.getDefaultState());
     }
 
     private static void trackSummon(Entity e, ServerPlayerEntity owner) {
