@@ -562,10 +562,11 @@ public class CrownsMod implements ModInitializer {
         }
     }
 
-    // Loud welcome for everyone on the server, sent straight to each player
+    // Loud welcome for everyone on the server
     private static void playWelcome(ServerWorld w, Vec3d c) {
+        // Volume 16 means it can be heard about 256 blocks away
+        w.playSound(null, c.x, c.y, c.z, WELCOME_SOUND, SoundCategory.MASTER, 16f, 1f);
         for (ServerPlayerEntity p : new ArrayList<>(w.getServer().getPlayerManager().getPlayerList())) {
-            p.playSoundToPlayer(WELCOME_SOUND, SoundCategory.MASTER, 4f, 1f);
             p.sendMessage(Text.literal("Welcome, my king").formatted(Formatting.GOLD, Formatting.BOLD), false);
             p.sendMessage(Text.literal("Welcome, my king").formatted(Formatting.GOLD, Formatting.BOLD), true);
         }
@@ -854,7 +855,7 @@ public class CrownsMod implements ModInitializer {
                 if (other.squaredDistanceTo(viewer) > RANGE_GOOD_DETECT * RANGE_GOOD_DETECT) continue;
                 Vec3d p = other.getEntityPos().add(0, 1.0, 0);
                 // The viewer parameter sends these particles to this one player only
-                w.spawnParticles(viewer, ParticleTypes.END_ROD, true, p.x, p.y, p.z, 6, 0.3, 0.6, 0.3, 0.01);
+                w.spawnParticles(viewer, ParticleTypes.END_ROD, true, true, p.x, p.y, p.z, 6, 0.3, 0.6, 0.3, 0.01);
             }
         }
     }
