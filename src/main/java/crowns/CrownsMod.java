@@ -8,7 +8,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.block.Blocks;
-import net.minecraft.block.BlockState;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.AttributeModifierSlot;
 import net.minecraft.component.type.AttributeModifiersComponent;
@@ -191,17 +190,15 @@ public class CrownsMod implements ModInitializer {
                         .then(literal("throne")
                                 .executes(ctx -> {
                                     ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
-                                    ServerWorld throne = ctx.getSource().getServer().getWorld(THRONE_WORLD);
-                                    if (throne == null) {
-                                        player.sendMessage(Text.literal("Throne dimension is NOT loaded"), false);
-                                        return 0;
+                                    ServerWorld dest = throneWorld(ctx.getSource().getServer());
+                                    if (dest.getRegistryKey() != THRONE_WORLD) {
+                                        player.sendMessage(Text.literal("Throne dimension is NOT loaded, using the far fallback throne"), false);
                                     }
-                                    ensureThroneBuilt(throne);
-                                    player.teleport(throne, 0.5, 2.0, 4.5, Set.of(), 180f, 0f, true);
+                                    enterThrone(ctx.getSource().getServer(), player);
                                     player.sendMessage(Text.literal("Teleported to the throne"), false);
                                     return 1;
                                 }))
-                        // /crowns skill 1|2|3|4  (bind this in your keybind mod)
+                        // /crowns skill 1|2|3  (bind this in your keybind mod)
                         .then(literal("skill")
                                 .then(argument("n", IntegerArgumentType.integer(1, 4))
                                         .executes(ctx -> {
@@ -210,7 +207,7 @@ public class CrownsMod implements ModInitializer {
                                             return 1;
                                         })))));
 
-        // Hits: lightning on hits, depending on the active skill
+        // Hits: while a buff is active, every Nth hit calls lightning on the target
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
             if (world.isClient()) {
                 return ActionResult.PASS;
@@ -266,6 +263,7 @@ public class CrownsMod implements ModInitializer {
                 if (isCrown && head != previous) {
                     if (merged) {
                         playRoyalAnimation(player);
+                        sendMergedSkillList(player);
                     } else if (head == EVIL_CROWN) {
                         playEvilAnimation(player);
                         sendSkillList(player, true);
@@ -294,8 +292,12 @@ public class CrownsMod implements ModInitializer {
 
     private static void useSkill(ServerPlayerEntity player, int n) {
         Item head = player.getEquippedStack(EquipmentSlot.HEAD).getItem();
-        if (head != GOOD_CROWN && head != EVIL_CROWN) {
+        if (head != GOOD_CROWN && head != EVIL_CROWN && head != MERGED_CROWN) {
             player.sendMessage(Text.literal("Wear the crown first"), true);
+            return;
+        }
+        if (head == MERGED_CROWN) {
+            useMergedSkill(player, n, System.currentTimeMillis());
             return;
         }
         boolean evil = head == EVIL_CROWN;
@@ -368,6 +370,67 @@ public class CrownsMod implements ModInitializer {
         player.sendMessage(Text.literal("Skill " + n + " activated"), true);
     }
 
+    // Merged crown: four stronger skills with longer cooldowns
+    private static void useMergedSkill(ServerPlayerEntity player, int n, long now) {
+        String key = player.getUuid() + ":merged:" + n;
+        long ready = cooldownUntil.getOrDefault(key, 0L);
+        if (now < ready) {
+            player.sendMessage(Text.literal("Cooldown: " + (ready - now) / ONE_SECOND + "s"), true);
+            return;
+        }
+        ServerWorld world = (ServerWorld) player.getEntityWorld();
+        Vec3d p = player.getEntityPos();
+        BlockPos pos = player.getBlockPos();
+        long cooldown;
+
+        if (n == 1) {
+            // Judgement Storm: 6 lightning bolts fall around the player
+            for (int i = 0; i < 6; i++) {
+                double a = Math.random() * Math.PI * 2;
+                double r = 3 + Math.random() * 9;
+                BlockPos bp = new BlockPos((int) Math.floor(p.x + Math.cos(a) * r), (int) Math.floor(p.y), (int) Math.floor(p.z + Math.sin(a) * r));
+                EntityType.LIGHTNING_BOLT.spawn(world, bp, SpawnReason.TRIGGERED);
+            }
+            cooldown = 60 * ONE_SECOND;
+        } else if (n == 2) {
+            // Void Pull: hostile mobs within 20 blocks are dragged to you, slowed and withered
+            for (LivingEntity e : world.getEntitiesByClass(LivingEntity.class, player.getBoundingBox().expand(20.0),
+                    x -> x instanceof Monster && x.isAlive())) {
+                Vec3d dir = p.subtract(e.getEntityPos()).normalize().multiply(1.2);
+                e.setVelocity(dir.x, 0.35, dir.z);
+                e.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 100, 3));
+                e.addStatusEffect(new StatusEffectInstance(StatusEffects.WITHER, 100, 1));
+            }
+            cooldown = 45 * ONE_SECOND;
+        } else if (n == 3) {
+            // Sovereign Aegis: full heal, resistance, big absorption and regeneration
+            player.setHealth(player.getMaxHealth());
+            player.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 200, 3));
+            player.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 300, 4));
+            player.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION, 200, 2));
+            cooldown = 90 * ONE_SECOND;
+        } else {
+            // Royal Legion: 3 iron golems on one side, 3 wither skeletons on the other
+            for (int i = 0; i < 3; i++) {
+                trackSummon(EntityType.IRON_GOLEM.spawn(world, pos.add(i * 2 - 2, 0, 3), SpawnReason.TRIGGERED), player);
+                trackSummon(EntityType.WITHER_SKELETON.spawn(world, pos.add(i * 2 - 2, 0, -3), SpawnReason.TRIGGERED), player);
+            }
+            cooldown = 120 * ONE_SECOND;
+        }
+
+        cooldownUntil.put(key, now + cooldown);
+        player.sendMessage(Text.literal("Royal skill " + n + " activated"), true);
+    }
+
+    private static void sendMergedSkillList(ServerPlayerEntity player) {
+        Formatting color = Formatting.GOLD;
+        player.sendMessage(Text.literal("Royal Crown Skills:").formatted(color, Formatting.BOLD), false);
+        player.sendMessage(Text.literal("  [1] Judgement Storm: 6 lightning bolts around you (CD 60s)").formatted(color), false);
+        player.sendMessage(Text.literal("  [2] Void Pull: drags hostile mobs to you, slows and withers them (CD 45s)").formatted(color), false);
+        player.sendMessage(Text.literal("  [3] Sovereign Aegis: full heal, resistance, absorption, regeneration (CD 90s)").formatted(color), false);
+        player.sendMessage(Text.literal("  [4] Royal Legion: 3 iron golems and 3 wither skeletons (CD 120s)").formatted(color), false);
+    }
+
     private static String skillName(boolean evil, int n) {
         if (evil) {
             if (n == 1) return "Lightning every 3 hits (CD 20s)";
@@ -385,7 +448,8 @@ public class CrownsMod implements ModInitializer {
         Formatting color = evil ? Formatting.RED : Formatting.YELLOW;
         player.sendMessage(Text.literal(evil ? "Evil Crown Skills:" : "Good Crown Skills:")
                 .formatted(color, Formatting.BOLD), false);
-        for (int n = 1; n <= 4; n++) {
+        int count = 4;
+        for (int n = 1; n <= count; n++) {
             player.sendMessage(Text.literal("  [" + n + "] " + skillName(evil, n)).formatted(color), false);
         }
     }
@@ -393,11 +457,12 @@ public class CrownsMod implements ModInitializer {
     private static void sendHud(ServerPlayerEntity player, boolean evil) {
         long now = System.currentTimeMillis();
         StringBuilder sb = new StringBuilder();
-        for (int n = 1; n <= 4; n++) {
+        int count = 4;
+        for (int n = 1; n <= count; n++) {
             String key = player.getUuid() + ":" + (evil ? "evil" : "good") + ":" + n;
             long left = (cooldownUntil.getOrDefault(key, 0L) - now) / ONE_SECOND;
             sb.append("[").append(n).append("] ").append(left > 0 ? left + "s" : "READY");
-            if (n < 4) sb.append("   ");
+            if (n < count) sb.append("   ");
         }
         player.sendMessage(Text.literal(sb.toString()).formatted(evil ? Formatting.RED : Formatting.YELLOW), true);
     }
@@ -609,8 +674,8 @@ public class CrownsMod implements ModInitializer {
 
         if (portalStand != null) {
             double grow = Math.min(1.0, (now - portalStandSpawn) / 3000.0);
-            double eased = 1 - Math.pow(1 - grow, 3);
-            double size = Math.max(0.01, eased);
+            double eased = 1 - Math.pow(1 - grow, 3);          // ease out: opens fast, then settles
+            double size = Math.max(0.01, eased) * 6.0; // the rift stands 6 times its model size
             EntityAttributeInstance inst = portalStand.getAttributeInstance(EntityAttributes.SCALE);
             if (inst != null) inst.setBaseValue(size);
         }
@@ -623,15 +688,6 @@ public class CrownsMod implements ModInitializer {
         double cy = portalPos.y + ry;
         double cz = portalPos.z;
 
-        for (int i = 0; i < 48; i++) {
-            double a = i * Math.PI * 2 / 48;
-            double x = cx + Math.cos(a) * rx;
-            double y = cy + Math.sin(a) * ry;
-            portalWorld.spawnParticles(ParticleTypes.PORTAL, x, y, cz, 2, 0.08, 0.08, 0.08, 0.3);
-            if (i % 3 == 0) {
-                portalWorld.spawnParticles(ParticleTypes.END_ROD, x, y, cz, 1, 0.03, 0.03, 0.03, 0.01);
-            }
-        }
         // Particles rising out of the gate and along the tentacles
         if (tickCounter % 2 == 0) {
             for (int i = 0; i < 10; i++) {
@@ -679,31 +735,16 @@ public class CrownsMod implements ModInitializer {
                 portalWorld.spawnParticles(ParticleTypes.PORTAL, x, y, z, 1, 0.03, 0.03, 0.03, 0.1);
             }
         }
-        for (int c = 0; c < 6; c++) {
-            double a = c * Math.PI / 3 + 0.3;
-            double bx = cx + Math.cos(a) * 2.4 * sc;
-            double bz = cz + Math.sin(a) * 2.4 * sc;
-            double by = portalPos.y + 0.6 + Math.sin(t * 2 + c) * 0.15;
-            portalWorld.spawnParticles(ParticleTypes.END_ROD, bx, by + 0.6, bz, 1, 0.0, 0.0, 0.0, 0.0);
-            portalWorld.spawnParticles(ParticleTypes.END_ROD, bx, by - 0.4, bz, 1, 0.0, 0.0, 0.0, 0.0);
-            portalWorld.spawnParticles(ParticleTypes.PORTAL, bx, by, bz, 2, 0.1, 0.2, 0.1, 0.05);
-        }
-
         for (ServerPlayerEntity p : new ArrayList<>(portalWorld.getPlayers())) {
+            double d2 = p.squaredDistanceTo(cx, portalPos.y, cz);
             double dx = p.getX() - cx;
             double dz = p.getZ() - cz;
             boolean inside = Math.abs(dx) <= 5.0 && Math.abs(dz) <= 3.0
                     && p.getY() > portalPos.y - 1.0 && p.getY() < portalPos.y + 11.0;
             if (inside && closingStart == 0) {
-                ServerWorld throne = server.getWorld(THRONE_WORLD);
-                if (throne == null) {
-                    p.sendMessage(Text.literal("Throne dimension is not loaded"), true);
-                } else {
-                    ensureThroneBuilt(throne);
-                    p.teleport(throne, 0.5, 2.0, 4.5, Set.of(), 180f, 0f, true);
-                    p.sendMessage(Text.literal("Welcome to the throne"), true);
-                    if (closeAt == 0) closeAt = now + 10 * ONE_SECOND;
-                }
+                enterThrone(server, p);
+                p.sendMessage(Text.literal("Welcome to the throne"), true);
+                if (closeAt == 0) closeAt = now + 10 * ONE_SECOND;
             }
         }
 
@@ -714,55 +755,77 @@ public class CrownsMod implements ModInitializer {
         }
     }
 
+    // Where the throne lives: the throne dimension if it loaded, otherwise a far away fallback in the overworld
+    private static ServerWorld throneWorld(MinecraftServer server) {
+        ServerWorld throne = server.getWorld(THRONE_WORLD);
+        return throne != null ? throne : server.getOverworld();
+    }
+
+    private static BlockPos throneOrigin(ServerWorld w) {
+        return w.getRegistryKey() == THRONE_WORLD ? new BlockPos(0, 1, 0) : new BlockPos(50000, 200, 50000);
+    }
+
+    private static BlockPos at(BlockPos o, int x, int y, int z) {
+        return o.add(x, y, z);
+    }
+
+    // Enter the throne: builds it once, then moves the player to the throne's entrance
+    private static void enterThrone(MinecraftServer server, ServerPlayerEntity p) {
+        ServerWorld w = throneWorld(server);
+        BlockPos o = throneOrigin(w);
+        ensureThroneBuilt(w, o);
+        p.teleport(w, o.getX() + 0.5, o.getY() + 1.0, o.getZ() + 4.5, Set.of(), 180f, 0f, true);
+    }
+
     // Builds the black hall with a real throne inside the throne dimension (once)
-    private static void ensureThroneBuilt(ServerWorld w) {
-        if (!w.getBlockState(new BlockPos(0, 1, -6)).isAir()) return;
+    private static void ensureThroneBuilt(ServerWorld w, BlockPos o) {
+        if (!w.getBlockState(at(o, 0, 1, -6)).isAir()) return;
         int r = 10;
         for (int x = -r; x <= r; x++) {
             for (int z = -r; z <= r; z++) {
                 boolean ring = Math.abs(x) == r || Math.abs(z) == r;
                 if (ring) {
                     for (int y = 1; y <= 12; y++) {
-                        w.setBlockState(new BlockPos(x, y, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
+                        w.setBlockState(at(o, x, y, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
                     }
-                    w.setBlockState(new BlockPos(x, 12, z), Blocks.GOLD_BLOCK.getDefaultState());
+                    w.setBlockState(at(o, x, 12, z), Blocks.GOLD_BLOCK.getDefaultState());
                 }
             }
         }
         // Three dais tiers, climbing toward the throne
         for (int x = -5; x <= 5; x++) for (int z = -9; z <= -3; z++) {
-            w.setBlockState(new BlockPos(x, 1, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
+            w.setBlockState(at(o, x, 1, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
         }
         for (int x = -4; x <= 4; x++) for (int z = -8; z <= -4; z++) {
-            w.setBlockState(new BlockPos(x, 2, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
+            w.setBlockState(at(o, x, 2, z), Blocks.POLISHED_BLACKSTONE_BRICKS.getDefaultState());
         }
         for (int x = -3; x <= 3; x++) for (int z = -7; z <= -5; z++) {
-            w.setBlockState(new BlockPos(x, 3, z), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(at(o, x, 3, z), Blocks.GOLD_BLOCK.getDefaultState());
         }
         for (int x = -5; x <= 5; x++) {
-            w.setBlockState(new BlockPos(x, 1, -9), Blocks.GOLD_BLOCK.getDefaultState());
-            w.setBlockState(new BlockPos(x, 1, -3), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(at(o, x, 1, -9), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(at(o, x, 1, -3), Blocks.GOLD_BLOCK.getDefaultState());
         }
         // Seat, armrests and a tall black backrest
-        w.setBlockState(new BlockPos(0, 4, -6), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(new BlockPos(-2, 4, -6), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(new BlockPos(2, 4, -6), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(at(o, 0, 4, -6), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(at(o, -2, 4, -6), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(at(o, 2, 4, -6), Blocks.GOLD_BLOCK.getDefaultState());
         for (int y = 5; y <= 11; y++) {
             for (int x = -2; x <= 2; x++) {
-                w.setBlockState(new BlockPos(x, y, -7), Blocks.BLACKSTONE.getDefaultState());
+                w.setBlockState(at(o, x, y, -7), Blocks.BLACKSTONE.getDefaultState());
             }
         }
         // Gold spikes on top of the backrest
         for (int x = -2; x <= 2; x++) {
-            w.setBlockState(new BlockPos(x, 12, -7), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(at(o, x, 12, -7), Blocks.GOLD_BLOCK.getDefaultState());
         }
-        w.setBlockState(new BlockPos(0, 13, -7), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(new BlockPos(-2, 13, -7), Blocks.GOLD_BLOCK.getDefaultState());
-        w.setBlockState(new BlockPos(2, 13, -7), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(at(o, 0, 13, -7), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(at(o, -2, 13, -7), Blocks.GOLD_BLOCK.getDefaultState());
+        w.setBlockState(at(o, 2, 13, -7), Blocks.GOLD_BLOCK.getDefaultState());
         // Gold pillars flanking the throne
         for (int y = 2; y <= 10; y++) {
-            w.setBlockState(new BlockPos(-4, y, -7), Blocks.GOLD_BLOCK.getDefaultState());
-            w.setBlockState(new BlockPos(4, y, -7), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(at(o, -4, y, -7), Blocks.GOLD_BLOCK.getDefaultState());
+            w.setBlockState(at(o, 4, y, -7), Blocks.GOLD_BLOCK.getDefaultState());
         }
     }
 
