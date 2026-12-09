@@ -580,8 +580,8 @@ public class CrownsMod implements ModInitializer {
             }
             if (near != null) {
                 float yaw = near.getYaw();
-                portalPos = new Vec3d(near.getX() - Math.sin(Math.toRadians(yaw)) * 3.0, near.getY(),
-                        near.getZ() + Math.cos(Math.toRadians(yaw)) * 3.0);
+                portalPos = new Vec3d(near.getX() - Math.sin(Math.toRadians(yaw)) * 5.0, near.getY(),
+                        near.getZ() + Math.cos(Math.toRadians(yaw)) * 5.0);
             } else {
                 portalPos = new Vec3d(c.x, orbitGroundY, c.z + 4.0);
             }
@@ -596,9 +596,9 @@ public class CrownsMod implements ModInitializer {
             world.setWeather(0, 6000, true, true);
 
             // Merged crown drops right in front of the portal (not above it)
-            double dropX = near != null ? near.getX() : portalPos.x;
-            double dropY = near != null ? near.getY() + 0.5 : orbitGroundY + 0.5;
-            double dropZ = near != null ? near.getZ() : portalPos.z - 2.0;
+            double dropX = near != null ? near.getX() - Math.sin(Math.toRadians(near.getYaw())) * 2.0 : portalPos.x;
+            double dropY = near != null ? near.getY() + 1.0 : orbitGroundY + 0.5;
+            double dropZ = near != null ? near.getZ() + Math.cos(Math.toRadians(near.getYaw())) * 2.0 : portalPos.z - 2.0;
             ItemEntity merged = new ItemEntity(world, dropX, dropY, dropZ, new ItemStack(MERGED_CROWN));
             world.spawnEntity(merged);
 
