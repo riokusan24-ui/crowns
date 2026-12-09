@@ -737,13 +737,13 @@ public class CrownsMod implements ModInitializer {
                 double xx = portalPos.x + (Math.random() - 0.5) * 8.0;
                 portalWorld.spawnParticles(ParticleTypes.PORTAL, xx, yy, portalPos.z, 3, 0.2, 0.3, 0.2, 0.5);
             }
-            for (int k = 0; k < 8; k++) {
-                double ang = k * Math.PI / 4 + t * 0.5;
+            for (int kk = 0; kk < 8; kk++) {
+                double ang = kk * Math.PI / 4 + t * 0.5;
                 for (int seg = 1; seg <= 6; seg++) {
                     double f = seg / 6.0;
                     double rad = 20 * f + 2;
                     double tx = portalPos.x + Math.cos(ang) * rad * 0.2 * 4;
-                    double ty = portalPos.y + 4 + 6 * f * 4 * 0.25 + Math.sin(t * 3 + k + f * 6) * 0.6;
+                    double ty = portalPos.y + 4 + 6 * f * 4 * 0.25 + Math.sin(t * 3 + kk + f * 6) * 0.6;
                     double tz = portalPos.z + Math.sin(ang) * rad * 0.1;
                     portalWorld.spawnParticles(ParticleTypes.SMOKE, tx, ty, tz, 1, 0.1, 0.1, 0.1, 0.01);
                     portalWorld.spawnParticles(ParticleTypes.PORTAL, tx, ty, tz, 2, 0.15, 0.15, 0.15, 0.2);
