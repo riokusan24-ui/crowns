@@ -49,6 +49,8 @@ import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.Direction;
+import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
@@ -128,7 +130,7 @@ public class CrownsMod implements ModInitializer {
     // When the rift closes by itself: 10 seconds after someone walks in
     private static long closeAt = 0;
     private static int closeFrame = 0;
-    private static ItemEntity portalEntity = null;
+    private static ArmorStandEntity portalEntity = null;
     private static long portalStandSpawn = 0;
     private static final double PORTAL_SCALE = 1.8;
 
@@ -578,19 +580,14 @@ public class CrownsMod implements ModInitializer {
             }
             if (near != null) {
                 float yaw = near.getYaw();
-                portalPos = new Vec3d(near.getX() - Math.sin(Math.toRadians(yaw)) * 4.0, near.getY(),
-                        near.getZ() + Math.cos(Math.toRadians(yaw)) * 4.0);
+                portalPos = new Vec3d(near.getX() - Math.sin(Math.toRadians(yaw)) * 3.0, near.getY(),
+                        near.getZ() + Math.cos(Math.toRadians(yaw)) * 3.0);
             } else {
                 portalPos = new Vec3d(c.x, orbitGroundY, c.z + 4.0);
             }
             if (portalEntity != null) portalEntity.discard();
-            portalEntity = new ItemEntity(world, portalPos.x, portalPos.y, portalPos.z, new ItemStack(PORTAL_FRAMES[60]));
-            portalEntity.setNoGravity(true);
-            portalEntity.setVelocity(Vec3d.ZERO);
-            portalEntity.setPickupDelay(Integer.MAX_VALUE);
-            portalEntity.setInvulnerable(true);
-            portalEntity.setNeverDespawn();
-            world.spawnEntity(portalEntity);
+            // The gate is a fixed armor stand (it does not spin or fall). Its head sits at ground level.
+            portalEntity = makeCrownStand(world, new Vec3d(portalPos.x, portalPos.y - 1.975, portalPos.z), PORTAL_FRAMES[60]);
             portalStandSpawn = System.currentTimeMillis();
             closingStart = 0;
             throneWearStart = 0;
@@ -599,7 +596,10 @@ public class CrownsMod implements ModInitializer {
             world.setWeather(0, 6000, true, true);
 
             // Merged crown drops right in front of the portal (not above it)
-            ItemEntity merged = new ItemEntity(world, portalPos.x, orbitGroundY + 0.5, portalPos.z - 2.0, new ItemStack(MERGED_CROWN));
+            double dropX = near != null ? near.getX() : portalPos.x;
+            double dropY = near != null ? near.getY() + 0.5 : orbitGroundY + 0.5;
+            double dropZ = near != null ? near.getZ() : portalPos.z - 2.0;
+            ItemEntity merged = new ItemEntity(world, dropX, dropY, dropZ, new ItemStack(MERGED_CROWN));
             world.spawnEntity(merged);
 
             cleanupOrbit();
@@ -720,7 +720,7 @@ public class CrownsMod implements ModInitializer {
             int frame = Math.min(60, (int) (f * 60));
             if (portalEntity != null && frame != closeFrame) {
                 closeFrame = frame;
-                portalEntity.setStack(new ItemStack(PORTAL_FRAMES[frame]));
+                portalEntity.equipStack(EquipmentSlot.HEAD, new ItemStack(PORTAL_FRAMES[frame]));
             }
         }
 
@@ -729,7 +729,7 @@ public class CrownsMod implements ModInitializer {
             int openFrame = 60 - (int) Math.round(grow * 60);
             if (openFrame != closeFrame) {
                 closeFrame = openFrame;
-                portalEntity.setStack(new ItemStack(PORTAL_FRAMES[openFrame]));
+                portalEntity.equipStack(EquipmentSlot.HEAD, new ItemStack(PORTAL_FRAMES[openFrame]));
             }
         }
 
@@ -798,7 +798,7 @@ public class CrownsMod implements ModInitializer {
             double d2 = p.squaredDistanceTo(cx, portalPos.y, cz);
             double dx = p.getX() - cx;
             double dz = p.getZ() - cz;
-            boolean inside = Math.abs(dx) <= 5.0 && Math.abs(dz) <= 3.0
+            boolean inside = Math.abs(dx) <= 3.0 && Math.abs(dz) <= 1.0
                     && p.getY() > portalPos.y - 1.0 && p.getY() < portalPos.y + 11.0;
             if (inside && closingStart == 0) {
                 enterThrone(server, p);
@@ -870,31 +870,41 @@ public class CrownsMod implements ModInitializer {
             }
         }
 
-        // Throne exactly like the reference: three stepped stone brick tiers with a red carpet up the middle
+        // Throne like the reference: stepped stone brick stairs rising to the back, red carpet up the middle,
+        // a backrest column with chiseled tops on both sides
         for (int x = -3; x <= 3; x++) for (int z = -4; z <= -2; z++) {
             w.setBlockState(at(o, x, 1, z), Blocks.STONE_BRICKS.getDefaultState());
+        }
+        for (int x = -3; x <= 3; x++) {
+            w.setBlockState(at(o, x, 1, -2), Blocks.STONE_BRICK_STAIRS.getDefaultState()
+                    .with(Properties.HORIZONTAL_FACING, Direction.NORTH));
         }
         for (int x = -2; x <= 2; x++) for (int z = -4; z <= -3; z++) {
             w.setBlockState(at(o, x, 2, z), Blocks.STONE_BRICKS.getDefaultState());
         }
+        for (int x = -2; x <= 2; x++) {
+            w.setBlockState(at(o, x, 2, -3), Blocks.STONE_BRICK_STAIRS.getDefaultState()
+                    .with(Properties.HORIZONTAL_FACING, Direction.NORTH));
+        }
         for (int x = -1; x <= 1; x++) for (int z = -5; z <= -4; z++) {
             w.setBlockState(at(o, x, 3, z), Blocks.STONE_BRICKS.getDefaultState());
         }
-        w.setBlockState(at(o, 0, 2, -4), Blocks.RED_CARPET.getDefaultState());
-        w.setBlockState(at(o, 0, 2, -3), Blocks.RED_CARPET.getDefaultState());
-        w.setBlockState(at(o, 0, 3, -4), Blocks.RED_CARPET.getDefaultState());
-        w.setBlockState(at(o, 0, 3, -5), Blocks.RED_CARPET.getDefaultState());
+        for (int x = -1; x <= 1; x++) {
+            w.setBlockState(at(o, x, 3, -4), Blocks.STONE_BRICK_STAIRS.getDefaultState()
+                    .with(Properties.HORIZONTAL_FACING, Direction.NORTH));
+        }
+        // Red carpet up the middle of the steps
+        w.setBlockState(at(o, 0, 2, -2), Blocks.RED_CARPET.getDefaultState());
+        w.setBlockState(at(o, 0, 3, -3), Blocks.RED_CARPET.getDefaultState());
+        w.setBlockState(at(o, 0, 4, -4), Blocks.RED_CARPET.getDefaultState());
         w.setBlockState(at(o, 0, 4, -5), Blocks.RED_CARPET.getDefaultState());
-        // Backrest column rising from the top tier, with a chiseled crown block on top
+        // Backrest column with chiseled tops, and side pillars
         for (int y = 4; y <= 6; y++) {
             w.setBlockState(at(o, 0, y, -6), Blocks.STONE_BRICKS.getDefaultState());
-        }
-        w.setBlockState(at(o, 0, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
-        // Side pillars beside the backrest
-        for (int y = 4; y <= 6; y++) {
             w.setBlockState(at(o, -2, y, -6), Blocks.STONE_BRICKS.getDefaultState());
             w.setBlockState(at(o, 2, y, -6), Blocks.STONE_BRICKS.getDefaultState());
         }
+        w.setBlockState(at(o, 0, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
         w.setBlockState(at(o, -2, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
         w.setBlockState(at(o, 2, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
     }
