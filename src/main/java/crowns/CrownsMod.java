@@ -370,6 +370,8 @@ public class CrownsMod implements ModInitializer {
                 trackSummon(EntityType.IRON_GOLEM.spawn(world, pos.add(-2, 0, 2), SpawnReason.TRIGGERED), player);
                 trackSummon(EntityType.IRON_GOLEM.spawn(world, pos.add(2, 0, 2), SpawnReason.TRIGGERED), player);
                 cooldown = 40 * ONE_SECOND;
+            } else {
+                return;
             }
         }
 
