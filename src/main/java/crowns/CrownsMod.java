@@ -567,7 +567,22 @@ public class CrownsMod implements ModInitializer {
 
             // Portal stands on the ground, a few blocks from the merge point
             portalWorld = world;
-            portalPos = new Vec3d(c.x, orbitGroundY, c.z + 4.0);
+            ServerPlayerEntity near = null;
+            double bestD = 30.0 * 30.0;
+            for (ServerPlayerEntity pl : new ArrayList<>(world.getPlayers())) {
+                double d = pl.squaredDistanceTo(c.x, c.y, c.z);
+                if (d < bestD) {
+                    bestD = d;
+                    near = pl;
+                }
+            }
+            if (near != null) {
+                float yaw = near.getYaw();
+                portalPos = new Vec3d(near.getX() - Math.sin(Math.toRadians(yaw)) * 4.0, near.getY(),
+                        near.getZ() + Math.cos(Math.toRadians(yaw)) * 4.0);
+            } else {
+                portalPos = new Vec3d(c.x, orbitGroundY, c.z + 4.0);
+            }
             if (portalEntity != null) portalEntity.discard();
             portalEntity = new ItemEntity(world, portalPos.x, portalPos.y, portalPos.z, new ItemStack(PORTAL_FRAMES[60]));
             portalEntity.setNoGravity(true);
@@ -854,39 +869,34 @@ public class CrownsMod implements ModInitializer {
                 }
             }
         }
-        // Entrance on the +Z side (the only opening)
-        for (int y = 1; y <= 3; y++) {
-            w.setBlockState(at(o, 0, y, 6), Blocks.AIR.getDefaultState());
-        }
 
-        // Throne (stone bricks, stepped like the reference image)
-        for (int x = -3; x <= 3; x++) for (int z = -5; z <= -3; z++) {
+        // Throne exactly like the reference: three stepped stone brick tiers with a red carpet up the middle
+        for (int x = -3; x <= 3; x++) for (int z = -4; z <= -2; z++) {
             w.setBlockState(at(o, x, 1, z), Blocks.STONE_BRICKS.getDefaultState());
         }
-        for (int x = -2; x <= 2; x++) for (int z = -5; z <= -4; z++) {
+        for (int x = -2; x <= 2; x++) for (int z = -4; z <= -3; z++) {
             w.setBlockState(at(o, x, 2, z), Blocks.STONE_BRICKS.getDefaultState());
         }
-        for (int x = -1; x <= 1; x++) {
-            w.setBlockState(at(o, x, 3, -5), Blocks.STONE_BRICKS.getDefaultState());
+        for (int x = -1; x <= 1; x++) for (int z = -5; z <= -4; z++) {
+            w.setBlockState(at(o, x, 3, z), Blocks.STONE_BRICKS.getDefaultState());
         }
-        // Red carpet running up the steps
+        w.setBlockState(at(o, 0, 2, -4), Blocks.RED_CARPET.getDefaultState());
         w.setBlockState(at(o, 0, 2, -3), Blocks.RED_CARPET.getDefaultState());
         w.setBlockState(at(o, 0, 3, -4), Blocks.RED_CARPET.getDefaultState());
+        w.setBlockState(at(o, 0, 3, -5), Blocks.RED_CARPET.getDefaultState());
         w.setBlockState(at(o, 0, 4, -5), Blocks.RED_CARPET.getDefaultState());
-        // Backrest and crown of the throne
-        for (int y = 4; y <= 7; y++) {
-            for (int x = -1; x <= 1; x++) {
-                w.setBlockState(at(o, x, y, -6), Blocks.STONE_BRICKS.getDefaultState());
-            }
+        // Backrest column rising from the top tier, with a chiseled crown block on top
+        for (int y = 4; y <= 6; y++) {
+            w.setBlockState(at(o, 0, y, -6), Blocks.STONE_BRICKS.getDefaultState());
         }
-        w.setBlockState(at(o, 0, 8, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
-        // Side pillars with chiseled tops
-        for (int y = 1; y <= 6; y++) {
-            w.setBlockState(at(o, -4, y, -5), Blocks.STONE_BRICKS.getDefaultState());
-            w.setBlockState(at(o, 4, y, -5), Blocks.STONE_BRICKS.getDefaultState());
+        w.setBlockState(at(o, 0, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
+        // Side pillars beside the backrest
+        for (int y = 4; y <= 6; y++) {
+            w.setBlockState(at(o, -2, y, -6), Blocks.STONE_BRICKS.getDefaultState());
+            w.setBlockState(at(o, 2, y, -6), Blocks.STONE_BRICKS.getDefaultState());
         }
-        w.setBlockState(at(o, -4, 6, -5), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
-        w.setBlockState(at(o, 4, 6, -5), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
+        w.setBlockState(at(o, -2, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
+        w.setBlockState(at(o, 2, 7, -6), Blocks.CHISELED_STONE_BRICKS.getDefaultState());
     }
 
     private static void trackSummon(Entity e, ServerPlayerEntity owner) {
